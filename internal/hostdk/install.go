@@ -23,10 +23,11 @@ type InstallOptions struct {
 	GlobalHostTags string `json:"globalHostTags"` // DK_GLOBAL_HOST_TAGS, optional
 	// Offline: the host has no internet access. The packages are downloaded by this
 	// program (into CacheDir) and uploaded over SSH.
-	Offline bool   `json:"offline"`
-	Version string `json:"version"` // offline only; "" = latest
-	Upgrade bool   `json:"upgrade"` // DataKit is already installed: upgrade it
-	BaseURL string `json:"baseUrl"`
+	UploadID string `json:"uploadId"`
+	Offline  bool   `json:"offline"`
+	Version  string `json:"version"` // offline only; "" = latest
+	Upgrade  bool   `json:"upgrade"` // DataKit is already installed: upgrade it
+	BaseURL  string `json:"baseUrl"`
 }
 
 // LatestVersion asks the download site for the newest DataKit version.
@@ -163,6 +164,9 @@ bash -c "$script" 2>&1`
 			return "", fmt.Errorf("获取最新版本号失败（本机需要能访问 %s）：%w", base, err)
 		}
 	}
+	if !versionName.MatchString(version) {
+		return "", errors.New("无效的 DataKit 版本号")
+	}
 	dir := filepath.Join(cacheDir, version)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
@@ -173,6 +177,30 @@ bash -c "$script" 2>&1`
 			return "", fmt.Errorf("%w（也可以手动下载后放到 %s）", err, dir)
 		}
 	}
+	return c.runOffline(ctx, o, OfflinePackage{Arch: arch, Version: version, Dir: dir, Files: files})
+}
+
+// UpgradeUploaded never contacts the download site or reuses the download cache.
+func (c *Conn) UpgradeUploaded(ctx context.Context, pkg OfflinePackage) (string, error) {
+	if !c.Root {
+		return "", errors.New("升级需要 root 或免密 sudo")
+	}
+	uname, err := c.exec(ctx, "uname -m", nil)
+	if err != nil {
+		return "", err
+	}
+	arch, err := goArch(uname)
+	if err != nil {
+		return "", err
+	}
+	if pkg.Arch != arch {
+		return "", fmt.Errorf("离线包架构 %s 与主机 %s 不匹配", pkg.Arch, arch)
+	}
+	return c.runOffline(ctx, InstallOptions{Offline: true, Upgrade: true}, pkg)
+}
+
+func (c *Conn) runOffline(ctx context.Context, o InstallOptions, pkg OfflinePackage) (string, error) {
+	dir, files, version, arch := pkg.Dir, pkg.Files, pkg.Version, pkg.Arch
 	remote := "/tmp/dkm-install-" + strings.TrimPrefix(marker(), "@@dkm-")
 	if _, err := c.run(ctx, `mkdir -p "$1" && chmod 700 "$1"`, nil, remote); err != nil {
 		return "", err

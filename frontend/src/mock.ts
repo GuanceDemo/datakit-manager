@@ -49,6 +49,17 @@ export const mockBackend: Backend = {
   },
   async UpdateCluster(id, name, namespace) { clusters = clusters.map((c) => (c.id === id ? { ...c, name, namespace } : c)); return clusters.find((c) => c.id === id)! },
   async RemoveCluster(id) { clusters = clusters.filter((c) => c.id !== id) },
+  async UpgradeTargets(id) {
+    await wait()
+    return { warnings: [], targets: id === 'a1' ? [
+      { namespace: 'datakit', kind: 'DaemonSet', name: 'datakit', container: 'datakit', image: 'pubrepo.guance.com/datakit/datakit:1.80.1', uid: 'ds', manual: false },
+      { namespace: 'datakit', kind: 'Deployment', name: 'datakit-receiver', container: 'datakit', image: 'pubrepo.guance.com/datakit/datakit:2.19.0', uid: 'deploy', manual: false },
+    ] : [] }
+  },
+  async UpgradeImages(_id, targets, image) {
+    await wait()
+    return targets.map(target => ({ target, error: '', unchanged: target.image === image }))
+  },
   async Inspect(id): Promise<Inspection> {
     await wait()
     const c = clusters.find((x) => x.id === id)!
@@ -128,9 +139,9 @@ export const mockBackend: Backend = {
     return Object.entries(m).map(([id, v]) => ({ id, input: v.input, sample: v.sample }))
   },
   async Info() { return { version: 'dev', mode: (new URLSearchParams(location.search).get('mode') as any) ?? 'desktop', dataDir: '/Users/demo/Library/Application Support/datakit-manager' } },
-  async InstallDefaults() { return { datakitVersion: '2.12.0', datakitRepo: 'pubrepo.guance.com/datakit', operatorVersion: 'v1.9.2', operatorRepo: 'pubrepo.guance.com/datakit-operator', operatorNamespace: 'datakit', enabledInputs: 'statsd,dk,cpu,disk,diskio,mem,swap,system,hostobject,net,host_processes,container,kubernetesprometheus' } },
+  async InstallDefaults() { return { datakitVersion: '2.12.0', datakitRepo: 'pubrepo.guance.com/datakit', operatorVersion: 'v1.9.2', operatorRepo: 'pubrepo.guance.com/datakit-operator', operatorNamespace: 'datakit', receiverInputs: 'ddtrace,opentelemetry,skywalking,rum,prom_remote_write', enabledInputs: 'statsd,dk,cpu,disk,diskio,mem,swap,system,hostobject,net,host_processes,container,kubernetesprometheus' } },
   async UploadKubeconfig() { return '/data/uploads/abc.yaml' },
-  async RenderDataKitYAML(_id, o) { return `apiVersion: v1\nkind: Namespace\nmetadata:\n  name: datakit\n---\napiVersion: apps/v1\nkind: DaemonSet\nmetadata:\n  name: datakit\n  namespace: datakit\nspec:\n  template:\n    spec:\n      containers:\n      - name: datakit\n        image: ${o.image}\n        env:\n        - name: ENV_DATAWAY\n          value: ${o.dataway}\n` },
+  async RenderDataKitYAML(_id, o) { return `apiVersion: v1\nkind: Namespace\nmetadata:\n  name: datakit\n---\napiVersion: apps/v1\nkind: ${o.mode ?? 'DaemonSet'}\nmetadata:\n  name: datakit\n  namespace: datakit\nspec:\n  template:\n    spec:\n      containers:\n      - name: datakit\n        image: ${o.image}\n        env:\n        - name: ENV_DATAWAY\n          value: ${o.dataway}\n` },
   async RenderOperatorYAML(_id, o) { return `apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: datakit-operator\n  namespace: datakit\nspec:\n  template:\n    spec:\n      containers:\n      - name: operator\n        image: ${o.image}\n---\ndata:\n  jsonconfig: |-\n    "image": "${o.operatorRepo}/dd-lib-java-init:v1.60.4-ext",\n    "image": "${o.datakitRepo}/logfwd:1.93.0",\n    "image": "${o.datakitRepo}/flameshot:0.2.4",\n` },
   async ApplyYAML(id, yaml) {
     await wait(600)
@@ -173,6 +184,10 @@ export const mockBackend: Backend = {
   async HostStatus() { return { desired: 1, updated: 1, ready: 1, available: 1, done: true, message: 'datakit 服务运行中（2.19.0）', pods: [] } },
   async HostMetrics(id) { return (await this.Metrics(id, '')).slice(0, 1).map((m) => ({ ...m, pod: 'web-01', node: 'web-01', electedId: '' })) },
   async HostLogs() { return '2026-11-17T00:10:01 INFO io feed 12 points from cpu\n' },
+  async BeginOfflineUpload() { throw new Error('模拟环境无法校验安装包，请连接 Go 后端。') },
+  async OfflineChunk() {},
+  async DiscardOfflineUpload() {},
+  async CheckOfflineUpload() { throw new Error('请连接 Go 后端') },
   async HostInstall(id) { await wait(1800); hostInstalled.add(id); return 'Installing DataKit 2.19.0 ...\nInstall Success!\n' },
   async BugReport(_id, pod, node) { await wait(2500); return { file: `bugreport-prod-shanghai-${node}-${pod}-20261117-111500.zip`, path: '', size: 3_480_000, output: 'bug report saved to local file info-1794885300000.zip' } },
   async HostBugReport() { await wait(2500); return { file: 'bugreport-order-1-10.0.0.11-20261117-111500.zip', path: '', size: 2_150_000, output: 'bug report saved to local file info-1794885300000.zip' } },

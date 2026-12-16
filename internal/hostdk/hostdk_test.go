@@ -35,6 +35,17 @@ func fakeInstall(t *testing.T, dir, listen string) {
 	must(os.WriteFile(filepath.Join(dir, "conf.d", "db", "redis.conf.sample"), []byte("[[inputs.redis]]\n"), 0o644))
 }
 
+func TestMainConfThroughEOF(t *testing.T) {
+	m := marker()
+	out := m + " hostname\nhost\n" + m + " mainconf\n"
+	for _, conf := range []string{"", `java_home = ""`, "text = '''\n" + m + " end\n'''\n"} {
+		got := sections(out+conf, m)
+		if got["hostname"] != "host" || got["mainconf"] != conf {
+			t.Fatalf("unexpected sections: %q", got)
+		}
+	}
+}
+
 func TestHostEndToEnd(t *testing.T) {
 	ctx := context.Background()
 	keyPEM, pub, _ := sshtest.GenKey(t)
@@ -133,6 +144,21 @@ func TestHostEndToEnd(t *testing.T) {
 	}
 	if _, err := os.Stat(newFile); !os.IsNotExist(err) {
 		t.Fatal("file not deleted")
+	}
+
+	// Save and reload the main config exactly, including its original line ending.
+	for _, ending := range []string{"", "\n", "\r\n", "\n\n"} {
+		content := "[http_api]\nlisten = \"" + listen + "\"\n[remote_job]\njava_home = \"\"" + ending
+		if _, _, _, err := c.Apply(ctx, Changes{Upserts: []FileChange{{Path: c.mainConf(), Content: content}}}); err != nil {
+			t.Fatal(err)
+		}
+		reloaded, err := c.Inspect(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reloaded.MainConf != content || reloaded.HTTPListen != listen {
+			t.Fatalf("main config changed on reload with ending %q: %q", ending, reloaded.MainConf)
+		}
 	}
 
 	pm := c.Metrics(ctx, info.HTTPListen, info.Hostname)

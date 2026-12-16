@@ -202,10 +202,8 @@ func datakitContainer(t *corev1.PodTemplateSpec) int {
 	return -1
 }
 
-// findWorkload locates DataKit in the namespace. Order: DaemonSet, StatefulSet, Deployment;
-// within a kind, the one named "datakit" wins over any other workload running the datakit image.
-func (c *Client) findWorkload(ctx context.Context) (*workload, error) {
-	dss, err := c.cs.AppsV1().DaemonSets(c.Namespace).List(ctx, metav1.ListOptions{})
+func (c *Client) findDataKitDaemonSet(ctx context.Context, namespace string) (*appsv1.DaemonSet, error) {
+	dss, err := c.cs.AppsV1().DaemonSets(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -215,6 +213,16 @@ func (c *Client) findWorkload(ctx context.Context) (*workload, error) {
 		if datakitContainer(&d.Spec.Template) >= 0 && (ds == nil || d.Name == "datakit") {
 			ds = d
 		}
+	}
+	return ds, nil
+}
+
+// findWorkload locates DataKit in the namespace. Order: DaemonSet, StatefulSet, Deployment;
+// within a kind, the one named "datakit" wins over any other workload running the datakit image.
+func (c *Client) findWorkload(ctx context.Context) (*workload, error) {
+	ds, err := c.findDataKitDaemonSet(ctx, c.Namespace)
+	if err != nil {
+		return nil, err
 	}
 	if ds != nil {
 		return &workload{ds: ds}, nil

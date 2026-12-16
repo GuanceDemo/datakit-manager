@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:collectors": "node tests/collectors.mjs"
   },
   "dependencies": {
     "@ant-design/icons": "^5.6.1",

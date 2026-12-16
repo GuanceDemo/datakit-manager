@@ -132,12 +132,17 @@
  "ebpftrace": {
   "input": "ebpftrace",
   "catalog": "catalogName",
-  "sample": "[[inputs.ebpftrace]]\n  db_path = %s\n  use_app_trace_id = true\n  window = \"20s\"\n  sampling_rate = 0.1\n"
+  "sample": "[[inputs.ebpftrace]]\n  db_path = \"/usr/local/datakit/ebpf_spandb\"\n  use_app_trace_id = true\n  window = \"20s\"\n  sampling_rate = 0.1\n"
  },
  "elasticsearch": {
   "input": "elasticsearch",
   "catalog": "catalogName",
   "sample": "[[inputs.elasticsearch]]\n  ## Elasticsearch server url\n  # Basic Authentication is allowed\n  # servers = [\"http://user:pass@localhost:9200\"]\n  servers = [\"http://localhost:9200\"]\n\n  ## Collect interval\n  # Time unit: \"ns\", \"us\", \"ms\", \"s\", \"m\", \"h\"\n  interval = \"10s\"\n\n  ## HTTP timeout\n  http_timeout = \"5s\"\n\n  ## Distribution: elasticsearch, opendistro, opensearch\n  distribution = \"elasticsearch\"\n\n  ## Set local true to collect the metrics of the current node only.\n  # Or you can set local false to collect the metrics of all nodes in the cluster.\n  local = false\n\n  ## Set true to collect the health metric of the cluster.\n  cluster_health = true\n\n  ## Set cluster health level, either indices or cluster.\n  # cluster_health_level = \"indices\"\n\n  ## Whether to collect the stats of the cluster.\n  cluster_stats = true \n\n  ## Set true to collect cluster stats only from the master node.\n  cluster_stats_only_from_master = true\n\n  ## Indices to be collected, such as _all.\n  indices_include = [\"_all\"]\n\n  ## Indices level, may be one of \"shards\", \"cluster\", \"indices\".\n  # Currently only \"shards\" is implemented.\n  indices_level = \"shards\"\n\n  ## Specify the metrics to be collected for the node stats, such as \"indices\", \"os\", \"process\", \"jvm\", \"thread_pool\", \"fs\", \"transport\", \"http\", \"breaker\".\n  # node_stats = [\"jvm\", \"http\"]\n\n  ## HTTP Basic Authentication\n  # username = \"\"\n  # password = \"\"\n\n  ## TLS Config\n  tls_open = false\n  # tls_ca = \"/etc/telegraf/ca.pem\"\n  # tls_cert = \"/etc/telegraf/cert.pem\"\n  # tls_key = \"/etc/telegraf/key.pem\"\n  ## Use TLS but skip chain & host verification\n  # insecure_skip_verify = false\n\n  ## Set true to enable election\n  election = true\n\n  # [inputs.elasticsearch.log]\n  # files = []\n  # #grok pipeline script path\n  # pipeline = \"elasticsearch.p\"\n\n  [inputs.elasticsearch.tags]\n    # some_tag = \"some_value\"\n    # more_tag = \"some_other_value\"\n"
+ },
+ "emqx": {
+  "input": "prom",
+  "catalog": "prom",
+  "sample": "[[inputs.prom]]\n  urls = [\"http://127.0.0.1:18083/api/v5/prometheus/stats\"]\n  source = \"emqx\"\n  keep_exist_metric_name = true\n\n  [inputs.prom.tags]\n    job = \"emqx\"\n"
  },
  "etcd": {
   "input": "etcd",
@@ -147,7 +152,7 @@
  "external": {
   "input": "external",
   "catalog": "external",
-  "sample": "[[inputs.external]]\n\n    # Collector's name.\n    name = 'some-external-inputs'  # required\n\n    # Whether or not to run the external program in the background.\n    daemon = false\n\n    # If the external program running in a Non-daemon mode,\n    #     runs it in every this interval time.\n    #interval = '10s'\n\n    # The environment variables running the external program.\n    #envs = ['LD_LIBRARY_PATH=/path/to/lib:$LD_LIBRARY_PATH',]\n\n    # The external program' full path. Filling in absolute path whenever possible.\n    cmd = \"python\" # required\n\n    # Filling \"true\" if this collecor is involved in the election.\n    # Note: The external program must running in a daemon mode if involving the election.\n    election = false\n    args = []\n\n    [[inputs.external.tags]]\n        # tag1 = \"val1\"\n        # tag2 = \"val2\"\n"
+  "sample": "[[inputs.external]]\n\n    # Collector's name.\n    name = 'some-external-inputs'  # required\n\n    # Whether or not to run the external program in the background.\n    daemon = false\n\n    # If the external program running in a Non-daemon mode,\n    #     runs it in every this interval time.\n    #interval = '10s'\n\n    # The environment variables running the external program.\n    #envs = ['LD_LIBRARY_PATH=/path/to/lib:$LD_LIBRARY_PATH',]\n\n    # The external program' full path. Filling in absolute path whenever possible.\n    cmd = \"python\" # required\n\n    # Filling \"true\" if this collecor is involved in the election.\n    # Note: The external program must running in a daemon mode if involving the election.\n    election = false\n    args = []\n\n    [inputs.external.tags]\n        # tag1 = \"val1\"\n        # tag2 = \"val2\"\n"
  },
  "flinkv1": {
   "input": "prom",
@@ -202,7 +207,7 @@
  "ingestion_canary": {
   "input": "ingestion_canary",
   "catalog": "inputName",
-  "sample": "[[inputs.ingestion_canary]]\n  ## Collect interval, default 10m\n  interval = \"10m\"\n\n  ## Query timeout, should be less than interval, default 5m\n  query_timeout = \"5m\"\n\n  ## Poll interval for DQL query, default 500ms\n  poll_interval = \"500ms\"\n\n  ## Max retry count for query errors, default 10\n  error_retries = 10\n\n  ## Result workspace URL to report metrics\n  # result_workspace = \"https://openway.<<<custom_key.brand_main_domain>>>?token=xxx\"\n\n  ## Data categories to collect (metric, logging, tracing)\n  ## If not specified, all categories will be collected\n  categories = [\"metric\", \"logging\", \"tracing\"]\n\n  ## Logging configuration\n  [inputs.ingestion_canary.logging]\n    storage_index = \"default\"\n\n  ## Enable election mode\n  election = true\n\n  ## Extra tags\n  [inputs.ingestion_canary.tags]\n  # some_tag = \"some_value\"\n  # more_tag = \"some_other_value\"\n"
+  "sample": "[[inputs.ingestion_canary]]\n  ## Collect interval, default 10m\n  interval = \"10m\"\n\n  ## Query timeout, should be less than interval, default 5m\n  query_timeout = \"5m\"\n\n  ## Poll interval for DQL query, default 500ms\n  poll_interval = \"500ms\"\n\n  ## Max retry count for query errors, default 10\n  error_retries = 10\n\n  ## Result workspace URL to report metrics\n  # result_workspace = \"https://openway.<<<custom_key.brand_main_domain>>>?token=xxx\"\n\n  ## Data categories to collect (metric, logging, tracing)\n  ## If not specified, all categories will be collected\n  categories = [\"metric\", \"logging\", \"tracing\"]\n\n  ## Enable election mode\n  election = true\n\n  ## Logging configuration\n  [inputs.ingestion_canary.logging]\n    storage_index = \"default\"\n\n  ## Extra tags\n  [inputs.ingestion_canary.tags]\n  # some_tag = \"some_value\"\n  # more_tag = \"some_other_value\"\n"
  },
  "ipmi": {
   "input": "ipmi",

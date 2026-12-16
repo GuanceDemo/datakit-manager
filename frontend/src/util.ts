@@ -1,3 +1,5 @@
+export const defaultDataway = 'https://openway.guance.com?token=****'
+
 export function fmtBytes(b: number): string {
   if (!b) return '-'
   const u = ['B', 'KB', 'MB', 'GB', 'TB']

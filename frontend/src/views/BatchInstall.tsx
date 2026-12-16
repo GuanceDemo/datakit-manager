@@ -1,3 +1,4 @@
+import { defaultDataway } from '../util'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Button, Form, Input, Modal, Segmented, Space, Spin, Table, Tag, Tooltip, Typography, message } from 'antd'
 import { CheckCircleFilled, CloseCircleFilled, CloudServerOutlined, DesktopOutlined } from '@ant-design/icons'
@@ -29,7 +30,7 @@ export function BatchInstallModal({ open, clusters, hosts, onClose }: { open: bo
   const [busy, setBusy] = useState(false)
   const [finished, setFinished] = useState(false)
   const [defs, setDefs] = useState<InstallDefaults | null>(null)
-  const [dataway, setDataway] = useState('')
+  const [dataway, setDataway] = useState(defaultDataway)
   const [version, setVersion] = useState('')
   const [opVersion, setOpVersion] = useState('')
   const [source, setSource] = useState<'public' | 'private'>('public')
@@ -68,7 +69,7 @@ export function BatchInstallModal({ open, clusters, hosts, onClose }: { open: bo
 
   useEffect(() => {
     if (!open) return
-    setDataway(''); setSource('public'); setRegistry(''); setHostOffline(false); setProduct('datakit')
+    setDataway(defaultDataway); setSource('public'); setRegistry(''); setHostOffline(false); setProduct('datakit')
     api.InstallDefaults().then((d) => {
       setDefs(d); setOpVersion(d.operatorVersion); setVersion(d.datakitVersion)
       api.LatestVersions().then((v) => { if (v.datakit) setVersion(v.datakit) }).catch(() => {})
@@ -105,7 +106,7 @@ export function BatchInstallModal({ open, clusters, hosts, onClose }: { open: bo
 
   const start = async () => {
     if (!targets.length) return void message.error('请先勾选要安装的资产')
-    if (product === 'datakit' && !dataway.trim()) return void message.error('请填写 DataWay 地址')
+    if (product === 'datakit' && (!dataway.trim() || dataway.trim() === defaultDataway)) return void message.error('请填写包含真实工作空间 token 的 DataWay 地址')
     if (hasCluster && priv && !reg) return void message.error('请填写私有仓库地址')
     setBusy(true)
     setRuns(Object.fromEntries(targets.map((a) => [a.key, { state: 'waiting' as const }])))
@@ -175,7 +176,7 @@ export function BatchInstallModal({ open, clusters, hosts, onClose }: { open: bo
             <Form layout="horizontal" labelCol={{ flex: '150px' }} labelAlign="left" colon={false} disabled={busy}>
               {product === 'datakit' && <>
                 <Form.Item label="DataWay 地址" required extra="所有选中的资产都上报到这个工作空间。集群名称（ENV_CLUSTER_NAME_K8S）取各集群的显示名称。" style={{ marginBottom: 14 }}>
-                  <Input value={dataway} placeholder="https://openway.guance.com?token=tkn_xxxxxxxx" onChange={(e) => setDataway(e.target.value)} />
+                  <Input value={dataway} placeholder={defaultDataway} onChange={(e) => setDataway(e.target.value)} />
                 </Form.Item>
                 <Form.Item label="DataKit 版本" style={{ marginBottom: 14 }}><Input value={version} style={{ width: 220 }} onChange={(e) => setVersion(e.target.value.trim())} /></Form.Item>
               </>}

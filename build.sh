@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # DataKit Manager 打包脚本：准备编译环境，并打包成桌面应用或 Web 容器镜像。
 #
-#   ./build.sh                  # 当前系统对应的桌面包（macOS 上 = mac）
+#   ./build.sh                  # 在 macOS 上构建 macOS 通用包、Windows x64 和 Windows ARM64 标准包
 #   ./build.sh mac              # macOS 通用包（Intel + Apple Silicon），只能在 macOS 上构建
 #   ./build.sh windows          # Windows x64（Win11 / 已装 WebView2 的 Win10 直接运行）
 #   ./build.sh windows-offline  # Windows x64 纯离线包：内含 WebView2 离线安装器，Win10 断网可用
@@ -306,11 +306,14 @@ clean() {
 
 # ---------------------------------------------------------------- main
 TARGET="${1:-}"
-if [ -z "$TARGET" ]; then
-  if [ "$HOST_OS" = "darwin" ]; then TARGET=mac; else TARGET=windows; fi
-fi
-
 case "$TARGET" in
+  "")
+    [ "$HOST_OS" = "darwin" ] || die "默认构建包含 macOS 包，请在 macOS 上运行，或显式指定 windows / windows-arm64 / web"
+    prepare
+    build_mac
+    build_windows amd64
+    build_windows arm64
+    ;;
   mac|macos|darwin) prepare; build_mac ;;
   windows|win)      prepare; build_windows amd64 ;;
   windows-offline)  prepare; build_windows amd64 offline ;;

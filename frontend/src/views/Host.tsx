@@ -3,33 +3,45 @@ import { Alert, Button, Card, Descriptions, Form, Input, Modal, Result, Segmente
 import { BugOutlined, CheckCircleFilled, CloseCircleFilled, FileTextOutlined, ReloadOutlined } from '@ant-design/icons'
 import { api, errMsg } from '../api'
 import type { Host, HostInfo, PodMetrics, Sample } from '../types'
-import { CodeEditor, LogView, Logo } from '../components'
+import { LogView, Logo } from '../components'
 import { defaultableInputs } from '../envCatalog'
-import { fmtBytes, fmtDuration } from '../util'
+import { defaultDataway, fmtBytes, fmtDuration } from '../util'
 import { ConfManager, type ConfRow } from './ConfManager'
 import { MetricsPanels, enabledCount } from './MetricsPanels'
 import type { ApplyRequest } from './ApplyModal'
+import { HostMainForm } from './HostMainForm'
+import { parseDoc } from '../collectors/schema'
+import { OfflineUpload, type CheckedPackage } from './OfflineUpload'
 import { BugReportModal } from './BugReport'
 
 /** Install (or upgrade) DataKit on one host with the official installer. */
-export function HostInstallModal({ host, open, upgrade, onClose }: { host: Host; open: boolean; upgrade?: boolean; onClose: (installed: boolean) => void }) {
-  const [dataway, setDataway] = useState('')
+export function HostInstallModal({ host, open, upgrade, arch, onClose }: { host: Host; arch?: string; open: boolean; upgrade?: boolean; onClose: (installed: boolean) => void }) {
+  const [dataway, setDataway] = useState(defaultDataway)
   const [inputs, setInputs] = useState<string[]>([])
   const [offline, setOffline] = useState(false)
+  const [source, setSource] = useState('download')
+  const [checked, setChecked] = useState<CheckedPackage>()
+  const manual = upgrade && offline && source === 'upload'
+  useEffect(() => {
+    if (!open || !checked) return
+    return () => { void api.DiscardOfflineUpload(checked.id).catch(() => {}) }
+  }, [open, checked])
   const [version, setVersion] = useState('')
   const [busy, setBusy] = useState(false)
   const [log, setLog] = useState<{ ok: boolean; text: string } | null>(null)
   useEffect(() => {
     if (!open) return
-    setLog(null); setBusy(false); setOffline(false); setInputs([])
-    api.LatestVersions().then((v) => setVersion(v.datakit ?? '')).catch(() => {})
+    setDataway(defaultDataway); setLog(null); setBusy(false); setOffline(false); setInputs([])
+    setSource('download'); setChecked(undefined); setVersion('')
+    if (!upgrade) api.LatestVersions().then((v) => setVersion(v.datakit ?? '')).catch(() => {})
   }, [open])
 
   const run = async () => {
-    if (!upgrade && !dataway.trim()) return void message.error('请填写 DataWay 地址')
+    if (!upgrade && (!dataway.trim() || dataway.trim() === defaultDataway)) return void message.error('请填写包含真实工作空间 token 的 DataWay 地址')
+    if (manual && !checked) return
     setBusy(true)
     try {
-      const text = await api.HostInstall(host.id, { dataway: dataway.trim(), defInputs: inputs.join(','), offline, version: version.trim(), upgrade: !!upgrade })
+      const text = await api.HostInstall(host.id, { dataway: upgrade ? '' : dataway.trim(), defInputs: inputs.join(','), offline, uploadId: manual ? checked?.id : undefined, version: manual ? checked?.version : version.trim(), upgrade: !!upgrade })
       setLog({ ok: true, text })
     } catch (e) { setLog({ ok: false, text: errMsg(e) }) } finally { setBusy(false) }
   }
@@ -38,19 +50,19 @@ export function HostInstallModal({ host, open, upgrade, onClose }: { host: Host;
     <Modal open={open} width={820} maskClosable={false} closable={!busy} title={<Space><Logo name="dk" />{upgrade ? '升级' : '安装'} DataKit — {host.name}</Space>}
       onCancel={() => !busy && onClose(!!log?.ok)}
       footer={log ? <Button type="primary" onClick={() => onClose(log.ok)}>{log.ok ? '完成' : '关闭'}</Button>
-        : <Space><Button disabled={busy} onClick={() => onClose(false)}>取消</Button><Button type="primary" loading={busy} onClick={run}>{upgrade ? '开始升级' : '开始安装'}</Button></Space>}>
+        : <Space><Button disabled={busy} onClick={() => onClose(false)}>取消</Button><Button type="primary" loading={busy} disabled={manual && !checked} onClick={run}>{upgrade ? '开始升级' : '开始安装'}</Button></Space>}>
       {log ? (
         <Space direction="vertical" style={{ width: '100%' }}>
-          <Alert type={log.ok ? 'success' : 'error'} showIcon message={log.ok ? (upgrade ? '升级完成' : '安装完成') : '安装失败'} />
+          <Alert type={log.ok ? 'success' : 'error'} showIcon message={log.ok ? (upgrade ? '升级完成' : '安装完成') : upgrade ? '升级失败' : '安装失败'} />
           <LogView value={log.text.slice(-6000)} height="46vh" />
         </Space>
       ) : busy ? (
-        <div style={{ textAlign: 'center', padding: 48 }}><Spin size="large" /><div style={{ marginTop: 16 }}>正在{offline ? '下载安装包、上传并' : ''}执行官方安装程序，通常需要 1～5 分钟，请不要关闭…</div></div>
+        <div style={{ textAlign: 'center', padding: 48 }}><Spin size="large" /><div style={{ marginTop: 16 }}>正在{manual ? '向主机传输安装包并' : offline ? '下载安装包、上传并' : ''}执行官方安装程序，通常需要 1～5 分钟，请不要关闭…</div></div>
       ) : (
         <Form layout="horizontal" labelCol={{ flex: '150px' }} labelAlign="left" colon={false}>
           {!upgrade && <>
             <Form.Item label="DataWay 地址" required extra="在观测云控制台「集成 → DataKit」中可以复制，包含工作空间 token。">
-              <Input value={dataway} placeholder="https://openway.guance.com?token=tkn_xxxxxxxx" onChange={(e) => setDataway(e.target.value)} />
+              <Input value={dataway} placeholder={defaultDataway} onChange={(e) => setDataway(e.target.value)} />
             </Form.Item>
             <Form.Item label="默认开启的采集器" extra="留空使用安装程序的默认值（主机基础采集器）。">
               <Select mode="tags" value={inputs} onChange={setInputs} tokenSeparators={[',', ' ']} placeholder="可选" options={defaultableInputs.map((o) => ({ value: o, label: o }))} />
@@ -60,7 +72,12 @@ export function HostInstallModal({ host, open, upgrade, onClose }: { host: Host;
             <Segmented value={offline ? 'offline' : 'online'} onChange={(v) => setOffline(v === 'offline')}
               options={[{ value: 'online', label: '在线（主机可访问外网）' }, { value: 'offline', label: '离线上传（主机无法访问外网）' }]} />
           </Form.Item>
-          {offline && <>
+          {offline && upgrade && <Tabs activeKey={source} onChange={setSource} items={[
+            { key: 'download', label: '当前主机下载' },
+            { key: 'upload', label: '手动上传官网离线包' },
+          ]} />}
+          {manual && <OfflineUpload arch={arch} host={host.id} checked={checked} onChange={setChecked} />}
+          {offline && !manual && <>
             <Form.Item label="DataKit 版本" extra="留空使用最新版本。"><Input value={version} style={{ width: 240 }} onChange={(e) => setVersion(e.target.value)} /></Form.Item>
             <Alert type="info" showIcon message="离线上传方式" description="安装包（约 100～200 MB）由运行本工具的这台机器从 static.guance.com 下载并缓存，再通过 SSH 上传到主机，用官方安装程序的离线模式安装。本机需要能访问外网。" />
           </>}
@@ -177,18 +194,18 @@ export function HostView({ host, samples, refreshKey, onApply }: { host: Host; s
         { key: 'main', label: '主配置', children: (
           <Space direction="vertical" size={12} style={{ width: '100%' }}>
             <Alert showIcon type="info" message={`${info.mainConfPath}：DataWay 地址、全局标签、默认开启的采集器、HTTP 监听等 DataKit 自身设置。`} />
-            <CodeEditor lang="toml" value={main} onChange={setMain} height="calc(100vh - 330px)" />
+            <HostMainForm key={host.id} value={main} onChange={setMain} />
             <div className="sticky-bar">
               <span>{dirtyMain ? '主配置已修改，尚未应用' : '没有修改'}</span>
               <Space>
                 <Button disabled={!dirtyMain} onClick={() => setMain(info.mainConf ?? '')}>放弃修改</Button>
-                <Button type="primary" disabled={!dirtyMain} onClick={() => hostApply('修改主配置 datakit.conf', [{ path: info.mainConfPath, content: main }], [], [{ title: info.mainConfPath, before: info.mainConf ?? '', after: main }])}>预览并应用</Button>
+                <Button type="primary" disabled={!dirtyMain || !!parseDoc(main).error} onClick={() => hostApply('修改主配置 datakit.conf', [{ path: info.mainConfPath, content: main }], [], [{ title: info.mainConfPath, before: info.mainConf ?? '', after: main }])}>预览并应用</Button>
               </Space>
             </div>
           </Space>
         ) },
       ]} />
-      <HostInstallModal host={host} open={!!install} upgrade={install === 'upgrade'} onClose={(ok) => { setInstall(null); if (ok) load() }} />
+      <HostInstallModal host={host} open={!!install} arch={info.arch} upgrade={install === 'upgrade'} onClose={(ok) => { setInstall(null); if (ok) load() }} />
       <BugReportModal target={bugReport ? { kind: 'host', id: host.id, name: host.name } : null} onClose={() => setBugReport(false)} />
       <Modal open={!!logs} title={`DataKit 日志 — ${host.name}`} width={1000} footer={null} onCancel={() => setLogs(null)}>
         {logs?.loading ? <Spin style={{ display: 'block', margin: 40 }} /> : <LogView value={logs?.text ?? ''} />}

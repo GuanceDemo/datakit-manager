@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"datakit-manager/internal/hostdk"
 	"datakit-manager/internal/hostdk/sshtest"
 	"path/filepath"
 	"strings"
@@ -140,6 +141,39 @@ func TestHostsOverSSH(t *testing.T) {
 		t.Fatalf("%+v", res)
 	}
 	id := res.Added[0].ID
+	t.Run("isolated offline upload", func(t *testing.T) {
+		token, err := s.BeginOfflineUpload(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.DiscardOfflineUpload(token)
+		if err = s.OfflineChunk(token, "../outside", 0, "YQ=="); err == nil {
+			t.Fatal("accepted traversal")
+		}
+		if err = s.OfflineChunk(token, "bundle.zip", 0, "YQ=="); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.OfflineChunk(token, "bundle.zip", 2, "Yg=="); err == nil {
+			t.Fatal("accepted missing chunk")
+		}
+		if err = s.OfflineChunk(token, "bundle.zip", 1, "Yg=="); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.CheckOfflineUpload(token); err == nil {
+			t.Fatal("accepted invalid archive")
+		}
+		if err = s.OfflineChunk(token, "bundle.zip", 2, "YQ=="); err == nil {
+			t.Fatal("modified sealed upload")
+		}
+		if _, err = s.HostInstall(id, hostdk.InstallOptions{Upgrade: true, Offline: true, UploadID: token}); err == nil {
+			t.Fatal("allowed unchecked install")
+		}
+		u, _ := s.upload(token)
+		s.DiscardOfflineUpload(token)
+		if _, err = os.Stat(u.dir); !os.IsNotExist(err) {
+			t.Fatal("upload not removed")
+		}
+	})
 	// nothing readable about the key in the data directory
 	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, _ error) error {
 		if d != nil && !d.IsDir() && filepath.Base(p) != "secret.key" {

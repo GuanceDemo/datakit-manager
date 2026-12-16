@@ -39,7 +39,7 @@ DataKit Manager 把这些步骤收进一个界面：它先检查每个集群 / �
 | 三种部署形态 | 自动识别以 DaemonSet、StatefulSet 或 Deployment 部署的 DataKit |
 | Linux 主机 | 通过 SSH 安装（在线 / 离线上传）、查看状态、修改采集器配置和主配置 `datakit.conf` |
 | 概览 | 版本、Pod / 服务状态、CPU / 内存、选举 Leader、各采集器写入状态（写入次数、数据点、最近写入、错误）、DataWay 上报成功率、日志 |
-| 采集器配置 | 显示**实际生效**的配置。MySQL、Redis、Kafka、PostgreSQL、Elasticsearch、MongoDB、Nginx、RabbitMQ、SQL Server、Oracle、Memcached、Prometheus Exporter、文件日志提供表单；其余约 100 个采集器基于官方示例用 TOML 编辑，表单和 TOML 可随时切换 |
+| 采集器配置 | 显示**实际生效**的配置。内置 112 个采集器均提供表单，支持切换到 TOML 编辑。添加列表按部署场景过滤 |
 | 自动处理持久化 | conf 目录已持久化就写进该目录；已有 ConfigMap 就沿用；什么都没有时自动创建 ConfigMap 并以 subPath 挂载（不依赖存储插件） |
 | 环境变量 | DataKit 基础设置、默认开启的采集器，以及 DDTrace、容器、OpenTelemetry、RUM 等简单采集器 |
 | 预览后应用 | 每次修改先展示将执行的操作和内容 diff，应用后自动重启 DataKit 并显示进度；变更前自动备份 |
@@ -72,7 +72,7 @@ DataKit Manager 把这些步骤收进一个界面：它先检查每个集群 / �
 
 ![采集器配置](docs/screenshots/collectors.png)
 
-**添加采集器**：常用采集器走表单，其余基于官方示例用 TOML 编辑。
+**添加采集器**：选择采集器后直接填写表单，可切换到 TOML 编辑。重复的指标规则、监听端口等可以逐项增删。
 
 ![添加采集器](docs/screenshots/collector-picker.png)
 
@@ -164,6 +164,12 @@ DataKit Manager 把这些步骤收进一个界面：它先检查每个集群 / �
 - 应用方式等同 `kubectl apply`（server-side apply），重复执行是安全的；应用过的 YAML 会存一份到本地备份目录。
 - Operator 配置保存在 ConfigMap `datakit-operator-config`，修改后需要重启 Operator 才生效（工具会自动重启）。新配置只影响之后创建的 Pod。
 
+#### 集群升级
+
+点击集群顶部的“升级 DataKit”，选择一个或多个 DaemonSet、Deployment，填写统一的目标镜像。默认填入列表第一项的现有镜像，各实例当前版本可以不同。需要工作负载的 list、get 和 patch 权限。没有跨命名空间列举权限时，仅查询集群配置的命名空间并显示提示。
+
+工具只修改所选实例的 DataKit 容器镜像，逐项显示更新、跳过和失败结果。更新镜像后请检查 Pod 的发布状态。OnDelete 策略和暂停的 Deployment 需要手动推进发布。
+
 ### 6. Linux 主机
 
 左侧“导入 SSH 密钥（主机）”：选择或粘贴私钥，填主机列表（每行 `[用户@]地址[:端口] [显示名称]`，一把密钥可对应多台主机）。
@@ -177,6 +183,9 @@ DataKit Manager 把这些步骤收进一个界面：它先检查每个集群 / �
   保存后重启 datakit 服务。修改前的文件内容备份在数据目录 `backups/<主机>/`。
 - **主配置**：直接编辑 `datakit.conf`（DataWay、全局标签、默认采集器等）。
 - **概览**：版本、服务状态、CPU / 内存、各采集器写入状态、DataKit 日志、升级。
+- **离线升级**：选择“升级 → 离线上传”。“当前主机下载”由运行 Manager 的机器下载并缓存文件。“手动上传官网离线包”支持一次多选[官网离线安装文件](https://docs.guance.com/datakit/datakit-offline-install/)，也可将文件放在 ZIP 或 tar.gz 根目录或同一一级子目录。总大小不超过 1 GiB。
+  - 必选 `installer-linux-<架构>`、`datakit-linux-<架构>-<版本>.tar.gz`（也支持 `datakit_lite`）和 `data.tar.gz`。可选同架构同版本的 `dk_upgrader-linux-<架构>-<版本>.tar.gz`。
+  - 上传后检查压缩包、内部目录和可执行文件架构，启动升级时再次核对目标主机架构。结构检查不验证签名，请使用可信来源的文件。手动上传的文件独立存放，在取消、升级结束或上传会话过期后清理。
 
 ### 7. 批量安装
 
@@ -232,11 +241,11 @@ Bug Report 里各目录的含义见官方文档 [Bug Report 分析](https://docs
 ### Web 版：Docker
 
 ```bash
-docker load -i datakit-manager-web-1.4.0-linux-amd64.tar
+docker load -i datakit-manager-web-1.5.0-linux-amd64.tar
 docker run -d --name datakit-manager -p 8080:8080 \
   -e DKM_PASSWORD='换成你的密码' \
   -e DKM_SECRET_KEY='换成一串随机字符' \
-  -v dkm-data:/data datakit-manager:1.4.0
+  -v dkm-data:/data datakit-manager:1.5.0
 # 浏览器打开 http://<主机>:8080 ，用户名 admin
 ```
 
@@ -255,7 +264,7 @@ containerd 节点用 `ctr -n k8s.io images import <tar>` 导入镜像。
 不用容器时，直接运行 `datakit-manager-server-<版本>-linux-<架构>`：
 
 ```bash
-DKM_PASSWORD='你的密码' DKM_DATA_DIR=/var/lib/datakit-manager ./datakit-manager-server-1.4.0-linux-amd64
+DKM_PASSWORD='你的密码' DKM_DATA_DIR=/var/lib/datakit-manager ./datakit-manager-server-1.5.0-linux-amd64
 ```
 
 ### Web 版的环境变量
@@ -350,11 +359,13 @@ StatefulSet / Deployment 部署的 DataKit 处理方式相同，只是改的是�
 ## 从源码构建
 
 ```bash
+./build.sh                  # 在 macOS 上构建 macOS 通用包、Windows x64 和 Windows ARM64 标准包
 ./build.sh mac              # macOS 通用包（Intel + Apple Silicon）
 ./build.sh windows          # Windows x64
+./build.sh windows-arm64    # Windows ARM64
 ./build.sh windows-offline  # Windows x64 纯离线包（断网的 Win10 可用）
 ./build.sh web              # Web 版：容器镜像 tar + Linux 可执行文件（amd64 / arm64）
-./build.sh all              # 以上全部
+./build.sh all              # macOS 通用包、Windows x64 标准包和离线包、Web 版
 ./build.sh clean
 ```
 
@@ -364,7 +375,7 @@ Windows 包和 Web 版可以在 macOS / Linux 上构建。
 
 | 变量 | 说明 |
 |---|---|
-| `VERSION=1.4.0` | 应用版本号，默认取 `wails.json` 的 `productVersion` |
+| `VERSION=1.5.0` | 应用版本号，默认取 `wails.json` 的 `productVersion` |
 | `CN_MIRROR=0` | 不使用国内镜像（默认使用 goproxy.cn / npmmirror / 阿里云 Go 镜像） |
 | `WEB_ARCH="amd64"` | Web 版只构建指定架构 |
 | `WEB_IMAGE=registry.local/obs/datakit-manager` | Web 镜像名 |
@@ -401,13 +412,13 @@ internal/hostdk         Linux 主机上的 DataKit：SSH 连接、探测、改�
 internal/dk             DataKit 探测、变更计划与应用、指标解析、安装清单、Operator
 internal/dk/templates   官方 datakit.yaml / datakit-operator.yaml
 internal/catalog        内置的官方采集器示例（samples.json）
-frontend/src/collectors 采集器表单定义（index.ts）与保留注释的 TOML 局部修改（patch.ts）
+frontend/src/collectors 采集器表单定义（index.ts 和分组文件）与保留注释的 TOML 局部修改（patch.ts）
 frontend/src/views      页面：概览、采集器、环境变量、Operator、主机、安装向导、批量安装、Bug Report
 tools/mkimage           不依赖 Docker 生成容器镜像 tar
 deploy/                 Web 版的 Kubernetes 部署示例与 Dockerfile
 ```
 
-新增一个采集器表单：在 `frontend/src/collectors/index.ts` 的 `schemas` 里加一项即可。
+新增采集器时，在 `internal/catalog/samples.json` 中提供示例，并在 `frontend/src/collectors` 中注册对应表单。进入 `frontend` 运行 `npm run test:collectors` 检查表单、示例与 TOML 读写。
 
 `internal/catalog/samples.json`、logo、`internal/dk/templates/` 分别从 datakit、dataflux-template、datakit-operator 仓库提取。
 DataKit / Operator 发新版后，替换这些文件并更新 `internal/dk/install.go` 里的默认版本号即可。

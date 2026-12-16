@@ -3,7 +3,7 @@
 //   - web:     POST /api/<Method> with a JSON array of arguments
 //   - dev:     an in-browser mock (`npm run dev` only)
 import type {
-  AppInfo, ApplyResult, ChangeSet, Cluster, ContextInfo, DataKitInstall, Host, HostChanges, HostImport, HostImportResult, HostInfo, HostInstallOptions,
+  UpgradeTarget, UpgradeResult, AppInfo, ApplyResult, ChangeSet, Cluster, ContextInfo, DataKitInstall, Host, HostChanges, HostImport, HostImportResult, HostInfo, HostInstallOptions,
   Inspection, InstallDefaults, OperatorInstall, OperatorStatus, PlanView, PodMetrics, RolloutStatus, Sample, Versions, BugReportFile, BugReportOptions,
 } from './types'
 
@@ -19,6 +19,8 @@ export interface Backend {
   UpdateCluster(id: string, name: string, namespace: string): Promise<Cluster>
   RemoveCluster(id: string): Promise<void>
 
+  UpgradeTargets(id: string): Promise<{ targets: UpgradeTarget[]; warnings: string[] }>
+  UpgradeImages(id: string, targets: UpgradeTarget[], image: string): Promise<UpgradeResult[]>
   Inspect(id: string): Promise<Inspection>
   PreviewChanges(id: string, cs: ChangeSet): Promise<PlanView>
   ApplyChanges(id: string, cs: ChangeSet): Promise<ApplyResult>
@@ -46,6 +48,10 @@ export interface Backend {
   HostStatus(id: string): Promise<RolloutStatus>
   HostMetrics(id: string): Promise<PodMetrics[]>
   HostLogs(id: string, lines: number): Promise<string>
+  BeginOfflineUpload(host: string): Promise<string>
+  OfflineChunk(id: string, name: string, offset: number, data: string): Promise<void>
+  CheckOfflineUpload(id: string): Promise<{ version: string; arch: string; files: string[] }>
+  DiscardOfflineUpload(id: string): Promise<void>
   HostInstall(id: string, o: HostInstallOptions): Promise<string>
 
   /** desktop only */

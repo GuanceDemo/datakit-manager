@@ -1,3 +1,8 @@
+import catalog from '../../../internal/catalog/samples.json'
+import { apacheToHostHealthcheck } from './apacheToHostHealthcheck'
+import { hostChangeToPinpoint } from './hostChangeToPinpoint'
+import { ploffloadToZipkin } from './ploffloadToZipkin'
+import { instancesOf, parseDoc } from './schema'
 import type { CollectorSchema, Field } from './schema'
 
 const G = { conn: '连接', collect: '采集', object: '对象 / DBM', log: '日志', tls: 'TLS', tags: '标签' }
@@ -211,6 +216,17 @@ export const schemas: CollectorSchema[] = [
     ],
   },
   {
+    id: 'emqx', input: 'prom', title: 'EMQX', file: 'emqx', desc: '采集 MQTT 连接、订阅、消息和报文指标',
+    fields: [
+      { path: 'urls', label: 'EMQX 指标地址', type: 'list', default: ['http://127.0.0.1:18083/api/v5/prometheus/stats'], required: true, group: G.conn, help: '填写 DataKit 能访问的完整指标 URL，每个节点一个地址。' },
+      { path: 'source', label: '采集器别名（source）', type: 'string', default: 'emqx', emit: true, group: G.conn },
+      { path: 'http_headers', label: 'HTTP 请求头', type: 'kv', group: G.conn, advanced: true },
+      interval('30s'), election(),
+      { path: 'keep_exist_metric_name', label: '保留原始指标名', type: 'bool', default: true, emit: true, group: G.collect },
+      { ...tags('prom'), default: { job: 'emqx' }, emit: true },
+    ],
+  },
+  {
     id: 'prom', input: 'prom', title: 'Prometheus Exporter', file: 'prom', desc: '抓取任意 Exporter 的 /metrics',
     note: '集群内 Pod 的指标更推荐用 KubernetesPrometheus 自动发现；这里适合固定地址的 Exporter。',
     fields: [
@@ -248,23 +264,41 @@ export const schemas: CollectorSchema[] = [
       tags('logging'),
     ],
   },
+  ...[...apacheToHostHealthcheck, ...hostChangeToPinpoint, ...ploffloadToZipkin].map((schema) => {
+    const { sample } = catalog[schema.id as keyof typeof catalog]
+    return { ...schema, sample, single: !sample.includes('[[inputs.' + schema.input + ']]') }
+  }),
 ]
 
 export const schemaById = new Map(schemas.map((s) => [s.id, s]))
-export const schemaByInput = new Map(schemas.map((s) => [s.input, s]))
+const schemaByInput = new Map<string, CollectorSchema>()
+for (const s of schemas) {
+  if (s.id === s.input || !schemaByInput.has(s.input)) schemaByInput.set(s.input, s)
+}
 
-/** Display names for collectors without a form. */
-export const titles: Record<string, string> = {
-  apache: 'Apache', clickhousev1: 'ClickHouse', cockroachdb: 'CockroachDB', consul: 'Consul', coredns: 'CoreDNS', couchbase: 'Couchbase',
-  couchdb: 'CouchDB', dameng: '达梦', db2: 'IBM Db2', ddtrace: 'DDTrace', dialtesting: '拨测', doris: 'Doris', ebpf: 'eBPF', etcd: 'etcd',
-  flinkv1: 'Flink', gitlab: 'GitLab', influxdb: 'InfluxDB', jaeger: 'Jaeger', jenkins: 'Jenkins', jvm: 'JVM (Jolokia)', kafkamq: 'KafkaMQ 消费',
-  kingbase: '人大金仓', kubernetesprometheus: 'Kubernetes Prometheus', neo4j: 'Neo4j', nsq: 'NSQ', oceanbase: 'OceanBase', opentelemetry: 'OpenTelemetry',
-  phpfpm: 'PHP-FPM', pinpoint: 'Pinpoint', promremote: 'Prometheus Remote Write', promsd: 'Prometheus SD', promv2: 'Prometheus v2', pushgateway: 'Pushgateway',
-  pyroscope: 'Pyroscope', pythond: 'Pythond', rum: 'RUM', skywalking: 'SkyWalking', snmp: 'SNMP', solr: 'Solr', statsd: 'StatsD', tdengine: 'TDengine',
-  tomcat: 'Tomcat', vsphere: 'vSphere', zipkin: 'Zipkin', zabbix_exporter: 'Zabbix Exporter', container: '容器 / Kubernetes', profile: 'Profiling',
-  logstreaming: 'Log Streaming', logfwdserver: 'Logfwd Server', netflow: 'NetFlow', cassandra: 'Cassandra', nvidiasmi: 'GPU (nvidia-smi)',
-  host_processes: '进程', hostobject: '主机对象', cpu: 'CPU', mem: '内存', disk: '磁盘', diskio: '磁盘 IO', net: '网络', swap: 'Swap', system: '系统',
-  dk: 'DataKit 自身指标', windows_event: 'Windows 事件', ssh: 'SSH', socket: 'Socket', proxy: 'Proxy', newrelic: 'New Relic', graphite: 'Graphite',
+/** Several catalog entries are presets of the same underlying input. */
+export function schemaForFile(name: string, inputs: string[], content: string) {
+  if (inputs.length === 2 && inputs.includes('doris') && inputs.includes('prom')) return schemaById.get('doris')
+  if (inputs.length !== 1) return undefined
+  const input = inputs[0]
+  const base = schemaByInput.get(input)
+  if (!['prom', 'statsd', 'external'].includes(input)) return base
+  const rows = instancesOf(parseDoc(content).doc ?? {}, input)
+  const preset = (row: Record<string, any>) => {
+    const endpoints = Array.isArray(row.urls) && row.urls.length ? row.urls : [row.url]
+    if (input === 'prom' && endpoints.some((url: unknown) =>
+      typeof url === 'string' && /\/api\/v5\/prometheus\/stats(?:[?#]|$)/.test(url))) return 'emqx'
+    if (input === 'prom' && !row.source && typeof row.url === 'string' && row.url.includes('kube-state-metrics')) return 'k8sextra'
+    const key = input === 'external' ? row.name : row.source
+    const id = key === 'flink' ? 'flinkv1' : key === 'statsd/cassandra' ? 'cassandra' : key
+    return schemaById.get(id)?.input === input ? id : undefined
+  }
+  const ids = new Set(rows.map(preset))
+  if (ids.size > 1) return base
+  const [id] = ids
+  const file = name.split('/').pop()?.replace(/(-\d+)?\.conf$/, '') ?? ''
+  const candidate = schemaById.get(id || file)
+  return candidate?.input === input ? candidate : base
 }
 
 /** Collectors that make no sense in a Linux K8s DaemonSet; hidden from the "add" gallery. */

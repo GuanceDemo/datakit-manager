@@ -52,8 +52,8 @@ export interface PodMetrics {
 export interface Sample { id: string; input: string; sample: string }
 
 export interface AppInfo { version: string; mode: 'desktop' | 'web'; dataDir: string }
-export interface InstallDefaults { datakitVersion: string; datakitRepo: string; operatorVersion: string; operatorRepo: string; operatorNamespace: string; enabledInputs: string }
-export interface DataKitInstall { image: string; dataway: string; clusterName: string; enabledInputs: string; globalHostTags?: string; imagePullSecret: string }
+export interface InstallDefaults { datakitVersion: string; datakitRepo: string; operatorVersion: string; operatorRepo: string; operatorNamespace: string; receiverInputs: string; enabledInputs: string }
+export interface DataKitInstall { mode?: "Deployment" | "DaemonSet"; listenIP?: string; image: string; dataway: string; clusterName: string; enabledInputs: string; globalHostTags?: string; imagePullSecret: string }
 export interface OperatorInstall { image: string; operatorRepo: string; datakitRepo: string; imagePullSecret: string }
 export interface OperatorStatus {
   installed: boolean; namespace: string; name: string; image: string; version: string; desired: number; ready: number; pods: Pod[]
@@ -69,7 +69,7 @@ export interface HostInfo {
   defaultInputs: string[]; confFiles: HostConfFile[]
 }
 export interface HostChanges { upserts?: { path: string; content: string }[]; deletes?: string[] }
-export interface HostInstallOptions { dataway: string; defInputs?: string; globalHostTags?: string; offline: boolean; version?: string; upgrade?: boolean }
+export interface HostInstallOptions { uploadId?: string; dataway: string; defInputs?: string; globalHostTags?: string; offline: boolean; version?: string; upgrade?: boolean }
 export interface HostImport { keyPath?: string; keyContent?: string; passphrase?: string; hosts: string[] }
 export interface HostImportResult { added: Host[]; errors: string[] }
 export interface Versions { datakit: string; error: string }
@@ -77,3 +77,9 @@ export interface Versions { datakit: string; error: string }
 export interface BugReportOptions { disableProfile: boolean; nmetrics: number }
 /** an exported bug report kept (temporarily) in the backend's data directory */
 export interface BugReportFile { file: string; path: string; size: number; output: string }
+
+export interface UpgradeTarget {
+  namespace: string; kind: 'DaemonSet' | 'Deployment'; name: string; uid: string
+  container: string; image: string; manual: boolean
+}
+export interface UpgradeResult { target: UpgradeTarget; error: string; unchanged: boolean }

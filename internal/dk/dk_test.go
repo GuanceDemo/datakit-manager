@@ -263,6 +263,23 @@ func TestParseMetrics(t *testing.T) {
 	}
 }
 
+func TestRenderDataKitReceiver(t *testing.T) {
+	y, err := RenderDataKit(DataKitInstall{Mode: "Deployment", Namespace: "monitoring", DataWay: "https://example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"kind: Deployment", "kind: Service", "app: datakit-receiver", "namespace: monitoring", "0.0.0.0:9529", "ddtrace,opentelemetry,skywalking,rum,prom_remote_write"} {
+		if !strings.Contains(y, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	for _, unwanted := range []string{"kind: DaemonSet", "hostNetwork:", "hostPort:", "daemonset-datakit"} {
+		if strings.Contains(y, unwanted) {
+			t.Errorf("unexpected %s", unwanted)
+		}
+	}
+}
+
 func TestRenderDataKit(t *testing.T) {
 	if _, err := RenderDataKit(DataKitInstall{}); err == nil {
 		t.Fatal("dataway is required")

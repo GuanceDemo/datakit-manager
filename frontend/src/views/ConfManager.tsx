@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Drawer, Empty, Input, Modal, Popconfirm, Segmented, Space, Table, Tooltip, Typography, message } from 'antd'
 import { DeleteOutlined, EditOutlined, EyeOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons'
 import type { Sample } from '../types'
-import { hiddenInGallery, schemaById, schemaByInput, schemas, titles } from '../collectors'
+import { hiddenInGallery, schemaById, schemaForFile, schemas } from '../collectors'
 import { type CollectorSchema, generate, instancesOf, missingRequired, parseDoc } from '../collectors/schema'
 import { addInstance, editField, removeInstance } from '../collectors/patch'
 import { Logo, TomlEditor } from '../components'
@@ -34,7 +34,7 @@ interface Editing {
   content: string
 }
 
-export const nameOf = (id: string) => schemaById.get(id)?.title ?? titles[id] ?? id
+export const nameOf = (id: string) => schemaById.get(id)?.title ?? id
 
 /**
  * Lists collector config files and edits them (form or TOML). Storage-agnostic: the owner
@@ -75,14 +75,19 @@ export function ConfManager({ rows, samples, banner, subdirs, newFileHint, onSav
     open({ row: null, id, input: schema?.input ?? sample?.input ?? id, schema, name, original: '', content: schema ? generate(schema) : sample?.sample ?? '' })
   }
 
+  const rowSchema = (r: ConfRow) => schemaForFile(r.name, r.inputs, r.content)
+
   const startEdit = (r: ConfRow) => {
-    const schema = r.inputs.length === 1 ? schemaByInput.get(r.inputs[0]) : undefined
-    const input = r.inputs[0] ?? r.name.replace(/^.*\//, '').replace(/\.conf$/, '')
+    const schema = rowSchema(r)
+    const input = schema?.input ?? r.inputs[0] ?? r.name.replace(/^.*\//, '').replace(/\.conf$/, '')
     open({ row: r, id: schema?.id ?? sampleByInput.get(input)?.id ?? input, input, schema, name: r.name, original: r.content, content: r.content })
   }
 
   const parsed = ed ? parseDoc(ed.content) : {}
   const instances = ed && parsed.doc ? instancesOf(parsed.doc, ed.input) : []
+  // The Doris sample contains both SQL and Prometheus inputs in the same file.
+  const forms = ed?.schema ? [ed.schema] : []
+  if (ed?.id === 'doris' && parsed.doc?.inputs?.prom) forms.push(schemaById.get('prom')!)
   const nameRe = subdirs ? /^[-._a-zA-Z0-9]+(\/[-._a-zA-Z0-9]+)*\.conf$/ : /^[-._a-zA-Z0-9]+\.conf$/
 
   const submit = () => {
@@ -90,8 +95,8 @@ export function ConfManager({ rows, samples, banner, subdirs, newFileHint, onSav
     if (parsed.error) return void message.error('TOML 语法错误：' + parsed.error)
     if (!nameRe.test(ed.name) || ed.name.includes('..')) return void message.error(`文件名只能包含字母、数字、- _ .${subdirs ? ' 和 /' : ''}，并以 .conf 结尾`)
     if (!ed.row && names.has(ed.name)) return void message.error(`${ed.name} 已存在，请换一个文件名`)
-    if (ed.schema) {
-      const miss = instances.flatMap((inst, i) => missingRequired(ed.schema!, inst).map((l) => `实例 ${i + 1}：${l}`))
+    for (const schema of forms) {
+      const miss = instancesOf(parsed.doc!, schema.input).flatMap((inst, i) => missingRequired(schema, inst).map((l) => `${schema.title} 实例 ${i + 1}：${l}`))
       if (miss.length) return void message.error('必填项未填写 — ' + miss.join('；'))
     }
     onSave(ed.row, ed.name, ed.content, ed.original)
@@ -108,7 +113,7 @@ export function ConfManager({ rows, samples, banner, subdirs, newFileHint, onSav
     const match = (id: string, input: string) => !kw || id.includes(kw) || input.includes(kw) || nameOf(id).toLowerCase().includes(kw)
     const formIds = new Set(schemas.map((s) => s.id))
     return {
-      form: schemas.filter((s) => match(s.id, s.input)),
+      form: schemas.filter((s) => !hiddenInGallery.has(s.id) && match(s.id, s.input)),
       raw: samples.filter((s) => !formIds.has(s.id) && !hiddenInGallery.has(s.id) && match(s.id, s.input)),
     }
   }, [q, samples])
@@ -127,7 +132,8 @@ export function ConfManager({ rows, samples, banner, subdirs, newFileHint, onSav
         columns={[
           { title: '采集器', render: (_, r) => {
               const input = r.inputs[0] ?? r.name.replace(/^.*\//, '').replace(/\.conf$/, '')
-              return <Space><Logo name={sampleByInput.get(input)?.id ?? input} /><div><div style={{ fontWeight: 500 }}>{r.inputs.length ? r.inputs.map((i) => nameOf(sampleByInput.get(i)?.id ?? i)).join(' / ') : '—'}</div>
+              const schema = rowSchema(r)
+              return <Space><Logo name={schema?.id ?? sampleByInput.get(input)?.id ?? input} /><div><div style={{ fontWeight: 500 }}>{schema?.title ?? (r.inputs.length ? r.inputs.map((i) => nameOf(sampleByInput.get(i)?.id ?? i)).join(' / ') : '—')}</div>
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>{r.name}</Typography.Text></div></Space>
             } },
           { title: '位置', render: (_, r) => <Typography.Text style={{ fontSize: 12.5 }} ellipsis={{ tooltip: r.location }}>{r.location}</Typography.Text>, ellipsis: true },
@@ -187,10 +193,15 @@ export function ConfManager({ rows, samples, banner, subdirs, newFileHint, onSav
               parsed.error ? <Alert type="error" showIcon message="TOML 语法错误，请在 TOML 模式下修正" description={parsed.error} />
               : instances.length === 0
                 ? <Empty description={`文件中没有 [[inputs.${ed.input}]] 配置段`}><Button onClick={() => setEd({ ...ed, content: generate(ed.schema!) })}>生成默认配置</Button></Empty>
-                : <SchemaForm schema={ed.schema} instances={instances}
-                    onEdit={(i, path, v) => setEd({ ...ed, content: editField(ed.content, parsed.doc!, ed.input, i, path, v) })}
-                    onAdd={() => setEd({ ...ed, content: addInstance(ed.content, parsed.doc!, ed.schema!) })}
-                    onRemove={(i) => setEd({ ...ed, content: removeInstance(ed.content, parsed.doc!, ed.input, i) })} />
+                : forms.map((schema) => (
+                    <div key={schema.id}>
+                      {forms.length > 1 && <Typography.Title level={5}>{schema.title}</Typography.Title>}
+                      <SchemaForm schema={schema} instances={instancesOf(parsed.doc!, schema.input)}
+                        onEdit={(i, path, v) => setEd({ ...ed, content: editField(ed.content, parsed.doc!, schema.input, i, path, v) })}
+                        onAdd={() => setEd({ ...ed, content: addInstance(ed.content, parsed.doc!, schema) })}
+                        onRemove={(i) => setEd({ ...ed, content: removeInstance(ed.content, parsed.doc!, schema.input, i) })} />
+                    </div>
+                  ))
             )}
 
             {(readOnly || tab === 'toml') && (

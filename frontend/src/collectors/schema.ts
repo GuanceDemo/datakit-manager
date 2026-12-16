@@ -1,6 +1,6 @@
 import { parse, stringify } from 'smol-toml'
 
-export type FieldType = 'string' | 'password' | 'number' | 'bool' | 'list' | 'numlist' | 'select' | 'kv' | 'text'
+export type FieldType = 'string' | 'password' | 'number' | 'bool' | 'list' | 'numlist' | 'select' | 'kv' | 'text' | 'rows' | 'boolmap' | 'ordered' | 'secrets'
 
 export interface Field {
   /** dotted path inside one [[inputs.x]] instance, e.g. "object.enabled" */
@@ -17,6 +17,8 @@ export interface Field {
   options?: string[]
   group: string
   advanced?: boolean
+  /** Nested fields of an array of TOML tables. */
+  fields?: Field[]
 }
 
 export interface CollectorSchema {
@@ -29,6 +31,9 @@ export interface CollectorSchema {
   /** default file name without .conf */
   file: string
   note?: string
+  /** Keep the original table shape, annotations and companion inputs. */
+  sample?: string
+  single?: boolean
   fields: Field[]
 }
 
@@ -96,6 +101,7 @@ export function setPath(obj: Obj, path: string, value: unknown): Obj {
 }
 
 export function newInstance(schema: CollectorSchema): Obj {
+  if (schema.sample) return instancesOf(parse(schema.sample), schema.input)[0]
   let inst: Obj = {}
   for (const f of schema.fields) {
     if ((f.emit || f.required) && f.default !== undefined) inst = setPath(inst, f.path, f.default)
@@ -104,10 +110,32 @@ export function newInstance(schema: CollectorSchema): Obj {
 }
 
 export function generate(schema: CollectorSchema): string {
+  if (schema.sample) return schema.sample
   return toToml({ inputs: { [schema.input]: [newInstance(schema)] } })
+}
+
+/** Prometheus uses the legacy url only if urls is empty. Keep each instance's spelling. */
+export function fieldsForInstance(schema: CollectorSchema, inst: Obj): Field[] {
+  if (schema.input !== 'prom') return schema.fields
+  const multiple = Array.isArray(inst.urls) && inst.urls.length > 0
+  return schema.fields.map((f) => {
+    if (multiple && f.path === 'url') return { ...f, path: 'urls', type: 'list', help: '每项填写一个完整的指标接口 URL。' }
+    if (!multiple && typeof inst.url === 'string' && f.path === 'urls') {
+      return { ...f, path: 'url', type: 'string', default: undefined, help: '旧版单地址配置。配置多个地址时请在 TOML 中使用 urls 数组。' }
+    }
+    return f
+  })
 }
 
 /** Required fields that are missing, as labels. */
 export function missingRequired(schema: CollectorSchema, inst: Obj): string[] {
-  return schema.fields.filter((f) => f.required && isEmpty(getPath(inst, f.path))).map((f) => f.label)
+  function check(fields: Field[], row: Obj): string[] {
+    return fields.flatMap((f) => {
+      const value = getPath(row, f.path)
+      if (f.required && isEmpty(value)) return [f.label]
+      if (f.type !== 'rows' || !Array.isArray(value)) return []
+      return value.flatMap((child, i) => check(f.fields ?? [], child).map((l) => f.label + ' ' + (i + 1) + ' · ' + l))
+    })
+  }
+  return check(fieldsForInstance(schema, inst), inst)
 }

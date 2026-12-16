@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -27,6 +28,8 @@ import (
 var (
 	//go:embed templates/datakit.yaml
 	datakitTemplate string
+	//go:embed templates/datakit-receiver.yaml
+	receiverTemplate string
 	//go:embed templates/datakit-operator.yaml
 	operatorTemplate string
 	//go:embed templates/operator-cabundle.txt
@@ -52,6 +55,7 @@ type InstallDefaults struct {
 	OperatorVersion   string `json:"operatorVersion"`
 	OperatorRepo      string `json:"operatorRepo"`
 	OperatorNamespace string `json:"operatorNamespace"`
+	ReceiverInputs    string `json:"receiverInputs"`
 	EnabledInputs     string `json:"enabledInputs"`
 }
 
@@ -60,12 +64,15 @@ func Defaults() InstallDefaults {
 	return InstallDefaults{
 		DataKitVersion: DefaultDataKitVersion, DataKitRepo: DefaultDataKitRepo,
 		OperatorVersion: DefaultOperatorVersion, OperatorRepo: DefaultOperatorRepo, OperatorNamespace: OperatorNamespace,
-		EnabledInputs: "statsd,dk,cpu,disk,diskio,mem,swap,system,hostobject,net,host_processes,container,kubernetesprometheus",
+		ReceiverInputs: "ddtrace,opentelemetry,skywalking,rum,prom_remote_write",
+		EnabledInputs:  "statsd,dk,cpu,disk,diskio,mem,swap,system,hostobject,net,host_processes,container,kubernetesprometheus",
 	}
 }
 
 // DataKitInstall are the knobs of the DataKit install form.
 type DataKitInstall struct {
+	Mode            string `json:"mode"`
+	ListenIP        string `json:"listenIP"`
 	Namespace       string `json:"namespace"`
 	Image           string `json:"image"`   // full image reference
 	DataWay         string `json:"dataway"` // https://openway.guance.com?token=tkn_xxx
@@ -197,17 +204,38 @@ func RenderDataKit(o DataKitInstall) (string, error) {
 		"{{.DockerImageRepo}}", DefaultDataKitRepo,
 		"{{.BrandDomain}}", "guance.com",
 	).Replace(datakitTemplate)
+	switch o.Mode {
+	case "", "DaemonSet":
+	case "Deployment":
+		text = receiverTemplate
+		if o.EnabledInputs == "" {
+			o.EnabledInputs = Defaults().ReceiverInputs
+		}
+		if o.ListenIP == "" {
+			o.ListenIP = "0.0.0.0"
+		}
+		if net.ParseIP(o.ListenIP) == nil {
+			return "", errors.New("监听 IP 格式无效")
+		}
+	default:
+		return "", errors.New("未知的 DataKit 部署方式")
+	}
 	objs, err := SplitYAML(text)
 	if err != nil {
 		return "", err
 	}
 	setNamespace(objs, "datakit", o.Namespace)
 	for _, obj := range objs {
-		if obj.GetKind() != "DaemonSet" {
+		if obj.GetKind() != "DaemonSet" && obj.GetKind() != "Deployment" {
 			continue
 		}
 		err := editPodSpec(obj, o.ImagePullSecret, func(c map[string]any) {
 			c["image"] = o.Image
+			if obj.GetKind() == "Deployment" {
+				setEnv(c, "ENV_HTTP_LISTEN", net.JoinHostPort(o.ListenIP, "9529"))
+				setEnv(c, "ENV_INPUT_OTEL_GRPC", fmt.Sprintf(`{"addr":%q,"max_payload":16777216}`, net.JoinHostPort(o.ListenIP, "4317")))
+				setEnv(c, "ENV_INPUT_SKYWALKING_GRPC_ENDPOINT", net.JoinHostPort(o.ListenIP, "11800"))
+			}
 			setEnv(c, "ENV_DATAWAY", strings.TrimSpace(o.DataWay))
 			if o.ClusterName != "" {
 				setEnv(c, "ENV_CLUSTER_NAME_K8S", o.ClusterName)
@@ -292,6 +320,22 @@ func (c *Client) ApplyYAML(ctx context.Context, text string) ([]string, error) {
 	}
 	if len(objs) == 0 {
 		return nil, errors.New("YAML 中没有任何资源")
+	}
+	// Recheck before applying any resources: another installer may have added a DaemonSet since preview.
+	for _, obj := range objs {
+		if obj.GetKind() == "DaemonSet" && obj.GetName() == "datakit" {
+			ns := obj.GetNamespace()
+			if ns == "" {
+				ns = c.Namespace
+			}
+			ds, err := c.findDataKitDaemonSet(ctx, ns)
+			if err != nil {
+				return nil, err
+			}
+			if ds != nil {
+				return nil, fmt.Errorf("命名空间 %s 已有 DataKit DaemonSet %s，请选择 Deployment", ns, ds.Name)
+			}
+		}
 	}
 	dyn, mapper, err := c.dynamicClient()
 	if err != nil {

@@ -28,6 +28,7 @@ type Service struct {
 	web     bool
 	mu      sync.Mutex
 	clients map[string]*dk.Client
+	uploads sync.Map // random upload ID -> *offlineUpload
 }
 
 // New creates the backend. dataDir "" means the per-user config directory. web marks the
@@ -583,10 +584,51 @@ func (s *Service) HostLogs(id string, lines int) (string, error) {
 
 // HostInstall installs (or upgrades) DataKit on the host and returns the installer output.
 func (s *Service) HostInstall(id string, o hostdk.InstallOptions) (string, error) {
+	var pkg hostdk.OfflinePackage
+	if o.UploadID != "" {
+		if !o.Offline || !o.Upgrade {
+			return "", errors.New("手动上传仅适用于离线升级")
+		}
+		u, err := s.upload(o.UploadID)
+		if err != nil {
+			return "", err
+		}
+		u.mu.Lock()
+		if u.host != id || u.pkg.Dir == "" || !s.uploads.CompareAndDelete(o.UploadID, u) {
+			u.mu.Unlock()
+			return "", errors.New("升级包尚未校验或已失效")
+		}
+		pkg = u.pkg
+		u.mu.Unlock()
+		defer os.RemoveAll(u.dir)
+	}
 	conn, _, ctx, done, err := s.dial(id, 20*time.Minute)
 	if err != nil {
 		return "", err
 	}
 	defer done()
+	if pkg.Dir != "" {
+		return conn.UpgradeUploaded(ctx, pkg)
+	}
 	return conn.Install(ctx, o, filepath.Join(s.store.Dir(), "cache", "datakit-v2"))
+}
+
+func (s *Service) UpgradeTargets(id string) (dk.UpgradeList, error) {
+	c, err := s.client(id)
+	if err != nil {
+		return dk.UpgradeList{}, err
+	}
+	ctx, cancel := timeout(80 * time.Second)
+	defer cancel()
+	return c.UpgradeTargets(ctx), nil
+}
+
+func (s *Service) UpgradeImages(id string, targets []dk.UpgradeTarget, image string) ([]dk.UpgradeResult, error) {
+	c, err := s.client(id)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := timeout(5 * time.Minute)
+	defer cancel()
+	return c.UpgradeImages(ctx, targets, image)
 }

@@ -1,3 +1,4 @@
+import { UpgradeButton } from './views/Upgrade'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { App as AntApp, Button, Checkbox, Dropdown, Empty, Form, Input, Modal, Result, Spin, Table, Tabs, Tag, Tooltip, Typography } from 'antd'
 import { AppstoreAddOutlined, CloudServerOutlined, DesktopOutlined, EditOutlined, FolderOpenOutlined, KeyOutlined, MoreOutlined, PlusOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons'
@@ -211,6 +212,8 @@ export default function App() {
               <Tooltip title="DataKit 所在命名空间，点击修改"><Tag style={{ cursor: 'pointer' }} onClick={() => setSettings(cluster)}>ns: {cluster.namespace}</Tag></Tooltip>
               <Typography.Text type="secondary" style={{ fontSize: 12 }} ellipsis>{cluster.server}</Typography.Text>
               <div style={{ flex: 1 }} />
+              <UpgradeButton key={cluster.id} cluster={cluster} refresh={() => inspect(cluster.id, true)} />
+              <Button type="primary" icon={<PlusOutlined />} disabled={loading || !ins || !!error} onClick={() => setInstallDk(true)}>部署 DataKit</Button>
               <Button icon={<ReloadOutlined />} loading={loading} onClick={() => inspect(cluster.id, !!ins)}>刷新</Button>
             </div>
             <div className="content">
@@ -235,7 +238,7 @@ export default function App() {
               )}
             </div>
             <ApplyModal clusterId={cluster.id} request={request} onClose={(applied) => { const custom = !!request?.custom; setRequest(null); if (applied) { if (custom) setOpKey((k) => k + 1); else inspect(cluster.id, true) } }} />
-            <InstallDrawer kind="datakit" cluster={cluster} open={installDk} onClose={(done) => { setInstallDk(false); if (done) inspect(cluster.id) }} />
+            <InstallDrawer daemonSetInstalled={ins?.workload?.kind === 'DaemonSet'} kind="datakit" cluster={cluster} open={installDk} onClose={(done) => { setInstallDk(false); if (done) inspect(cluster.id) }} />
           </>
         )}
       </main>

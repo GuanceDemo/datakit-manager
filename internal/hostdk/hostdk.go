@@ -230,21 +230,26 @@ echo "$M installed"; [ -x "$D/datakit" ] && echo yes || echo no
 echo "$M version"; "$D/datakit" version 2>/dev/null | head -n 12
 echo "$M service"; if command -v systemctl >/dev/null 2>&1; then systemctl is-active datakit 2>/dev/null || true; else echo unknown; fi
 echo "$M proc"; if pgrep -x datakit >/dev/null 2>&1; then echo yes; else echo no; fi
-echo "$M mainconf"; cat "$D/conf.d/datakit.conf" 2>/dev/null
-echo "$M end"`
+echo "$M mainconf"; cat "$D/conf.d/datakit.conf" 2>/dev/null || true`
 
 var versionRe = regexp.MustCompile(`(?m)^\s*Version:\s*(\S+)`)
 
 func sections(out, m string) map[string]string {
 	res := map[string]string{}
-	parts := strings.Split("\n"+out, "\n"+m+" ")
+	// The main config is the final payload. Keep it byte-for-byte through EOF.
+	prefix := "\n" + m + " "
+	facts, conf, found := strings.Cut("\n"+out, prefix+"mainconf\n")
+	if found {
+		res["mainconf"] = conf
+	}
+	parts := strings.Split(facts, prefix)
 	for _, p := range parts[1:] {
 		nl := strings.IndexByte(p, '\n')
 		if nl < 0 {
 			res[strings.TrimSpace(p)] = ""
 			continue
 		}
-		res[strings.TrimSpace(p[:nl])] = strings.TrimRight(p[nl+1:], "\n")
+		res[strings.TrimSpace(p[:nl])] = p[nl+1:]
 	}
 	return res
 }
